@@ -13,6 +13,7 @@ import sys
 import urllib.parse
 
 import question_pack
+import anki_export
 import online_questions
 import memory
 import exercises
@@ -36,10 +37,38 @@ def summaries(db):
     rows=[]
     for r in db.execute("SELECT id,started,duration,finished,parent,questions,texts,grade_state FROM sessions ORDER BY started DESC"):
         s=dict(r)
-        s["questions"]=[{key:q[key] for key in ("id","task","title","book","test","group") if key in q} for q in json.loads(s["questions"])]
+        s["questions"]=[{key:q[key] for key in ("id","task","title","book","test","group","study_type","topics") if key in q} for q in json.loads(s["questions"])]
         s["words"]=sum(len(re.findall(r"[A-Za-z0-9]+(?:[’'-][A-Za-z0-9]+)*",x)) for x in json.loads(s.pop("texts")).values())
-        s["graded"]=db.execute("SELECT COUNT(*) FROM reports WHERE sid=?",(s["id"],)).fetchone()[0]
+        s["graded_questions"]=[row[0] for row in db.execute("SELECT qid FROM reports WHERE sid=?", (s["id"],))]
+        s["graded"]=len(s["graded_questions"])
         rows.append(s)
+    return rows
+
+
+def model_essays(db, bank):
+    rows = []
+    for sid, in db.execute("SELECT DISTINCT sid FROM reports"):
+        attempt = session(db, sid)
+        if not attempt["finished"]:
+            continue
+        questions = {q["id"]: q for q in attempt["questions"]}
+        for qid, body in db.execute("SELECT qid,body FROM reports WHERE sid=?", (sid,)):
+            report = json.loads(body)
+            if not report.get("rewrite", "").strip() or not attempt["texts"].get(qid, "").strip():
+                continue
+            targets = [entry["target"] for section in ("expressions", "vocabulary")
+                       for entry in report.get(section, []) if entry.get("target")]
+            rows.append(dict(sid=sid, question=questions[qid], rewrite=report["rewrite"],
+                             expressions=[{"target": target} for target in targets]))
+    for entry in historical.listing():
+        examples = list(historical.model_essays(historical.read(entry["id"])))
+        if not examples:
+            continue
+        q = bank.get(entry["question"], {"id": entry["question"], "task": entry["task"]})
+        if q.get("mode") == "link":
+            q = online_questions.saved_question(db, q) or q
+        for example in reversed(examples):
+            rows.append(dict(sid=entry["id"], question=q, expressions=[], **example))
     return rows
 
 
@@ -72,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
             hosts={f"{host}:{self.server.server_port}" for host in ("localhost","127.0.0.1")}
             host=self.headers.get("Host","")
             require(host in hosts,"仅接受本机地址。",403)
-            media=re.fullmatch(r"/question-media/(source-cam-[0-9-]+-[a-f0-9]{12}\.(?:png|jpg|webp))",path)
+            media=re.fullmatch(r"/question-media/(source-(?:cam-[0-9-]+|import-[a-f0-9]{16})-[a-f0-9]{12}\.(?:png|jpg|webp))",path)
             if media:
                 require(method=="GET" and "studio="+COOKIE in self.headers.get("Cookie","").split("; "),"需要本机网站会话。",403)
                 asset=studio.DATA/"配图"/media[1]
@@ -118,6 +147,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(online_questions.library_markdown().encode(),"text/markdown; charset=utf-8")
             if method=="POST" and path=="/api/sessions":
                 return self.reply(online_questions.create_session(body))
+            if method=="POST" and path=="/api/questions/import":
+                return self.reply(online_questions.import_question(body))
+            if method=="POST" and path=="/api/cards/anki":
+                with transaction() as db:
+                    data=anki_export.package(db,body.get("rows"))
+                return self.reply(data,"application/octet-stream")
             preview=re.fullmatch(r"/api/questions/([a-z0-9-]+)/preview",path)
             if method=="GET" and preview:
                 with transaction() as db:
@@ -147,6 +182,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"error":"本机服务处理失败，已保存的数据可重试读取。"},status=500)
 
     def route(self,db,method,path,b,browser):
+        if method=="POST" and path=="/api/cards/archive":
+            ids,archived=b.get("ids"),b.get("archived")
+            require(isinstance(ids,list) and ids and type(archived) is bool,"请选择表达和操作。")
+            for cid in ids:
+                require(isinstance(cid,str) and db.execute("SELECT 1 FROM cards WHERE id=?",(cid,)).fetchone(),"找不到表达。")
+                if archived:
+                    db.execute("INSERT OR IGNORE INTO prefs VALUES(?, '1')",("archived:"+cid,))
+                else:
+                    db.execute("DELETE FROM prefs WHERE key=?",("archived:"+cid,))
+            return {"ok":True}
         bank=catalog(db)
         if path=="/api/memory/options":
             return memory.options(db) if method=="GET" else memory.update_options(db,b)
@@ -158,12 +203,13 @@ class Handler(BaseHTTPRequestHandler):
             return memory.history(db,b.get("card"))
         if method=="GET":
             if path=="/api/overview":
-                cards=cardlist(db)
+                cards=[c for c in cardlist(db) if not c["archived"]]
                 active_modes=memory.options(db)["modes"]
                 return {"sessions":summaries(db),"historical":historical.listing(),"card_count":len(cards),"due":sum(1 for c in cards for m in active_modes if c["memory"][m]["due"] is not None and c["memory"][m]["due"]<=NOW()),"now":NOW(),"settings":provider.public()}
             old=re.fullmatch(r"/api/history/([0-9]+)",path)
             if old: return historical.read(old[1])
             if path=="/api/plan": return planning.dashboard(db)
+            if path=="/api/models": return model_essays(db,bank)
             if path=="/api/questions": return list(bank.values())
             if path=="/api/sessions": return summaries(db)
             if path=="/api/exercises/history": return exercises.history(db)

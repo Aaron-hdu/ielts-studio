@@ -15,12 +15,12 @@ function niceDate(t){return new Intl.DateTimeFormat("zh-CN",{month:"short",day:"
 function clock(ms){const n=Math.max(0,Math.floor(ms/1000));return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0")}
 function wordCount(s){return (s.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g)||[]).length}
 function group(q){return q.book?`剑雅 ${q.book}`:q.group}
-function label(q){if(q.mode==="ai")return "AI 原创";return `${group(q)} · ${q.book?"Test":"组"} ${q.test}`}
+function label(q){if(q.mode==="import")return q.group;if(q.mode==="ai")return "AI 原创";return `${group(q)} · ${q.book?"Test":"组"} ${q.test}`}
 function tag(t,c=""){return `<span class="pill ${c}">${esc(t)}</span>`}
 function button(t,id,primary=false,ico=""){return `<button type="button" class="btn ${primary?"primary":""}" id="${id}">${ico?icon(ico):""}${esc(t)}</button>`}
 function heading(k,t,desc=""){return `<div class="heading"><div><div class="eyebrow">${esc(k)}</div><h1>${esc(t)}</h1>${desc?`<p class="sub">${esc(desc)}</p>`:""}</div></div>`}
 function topbar(s){const date=new Intl.DateTimeFormat("zh-CN",{month:"long",day:"numeric",weekday:"long"}).format(new Date());return `<header class="topbar"><span>个人工作空间　/　${esc(s)}</span><span>${icon("calendar")}${date}</span></header>`}
-function side(page){const nav=[["home","home","工作台"],["plan","calendar","写作计划"],["bank","library","写作题库"],["history","history","写作记录"],["review","cards","表达练习"]];const link=([r,i,n])=>`<a href="#${r}" class="navitem ${r===page?"active":""}" ${r===page?'aria-current="page"':""}>${icon(i)}${n}</a>`;$("#sidebar").innerHTML=`<a class="brand" href="#home"><span class="monogram">${icon("book")}</span><span><b>页间写作室</b><small>IELTS WRITING STUDIO</small></span></a><div class="navlabel">工作空间</div><nav class="side-nav">${nav.map(link).join("")}</nav><div class="sidefoot">${link(["settings","settings","工作室设置"])}<div class="local"><span class="dot"></span>本机工作空间</div></div>`}
+function side(page){const nav=[["home","home","工作台"],["plan","calendar","写作计划"],["bank","library","写作题库"],["history","history","写作记录"],["models","book","范文专区"],["review","cards","表达练习"]];const link=([r,i,n])=>`<a href="#${r}" class="navitem ${r===page?"active":""}" ${r===page?'aria-current="page"':""}>${icon(i)}${n}</a>`;$("#sidebar").innerHTML=`<a class="brand" href="#home"><span class="monogram">${icon("book")}</span><span><b>页间写作室</b><small>IELTS WRITING STUDIO</small></span></a><div class="navlabel">工作空间</div><nav class="side-nav">${nav.map(link).join("")}</nav><div class="sidefoot">${link(["settings","settings","工作室设置"])}<div class="local"><span class="dot"></span>本机工作空间</div></div>`}
 function empty(t,p,i="doc"){return `<div class="empty"><span class="empty-icon">${icon(i)}</span><div><b>${esc(t)}</b><p>${esc(p)}</p></div></div>`}
 function writingRecords(){
     return [...overview.sessions,...(overview.historical||[])].sort((a,b)=>
@@ -56,6 +56,15 @@ function recordRow(s){
     const title = questions.length === 1 ? reportTitle(questions[0]) :
         [paperName(questions[0]), questions.map(q => `Task ${q.task} · ${q.title}`).join(" / ")].filter(Boolean).join(" · ");
     return `<a class="record" href="#${s.finished?"report":"exam"}/${s.id}"><span><b>${esc(title)}</b><small>${niceDate(s.started)} · ${s.questions.length===2?"完整模考 · ":""}${s.words} 词</small></span><span class="inline">${tag(s.finished?(s.graded?"已批改":"已交卷"):"草稿",s.graded?"green":"")}${icon("chev")}</span></a>`}
+function readQuestionImage(file){
+    if(file.size>4_000_000)throw Error("请选择小于 4 MB 的图片。");
+    return new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result.split(",")[1]);
+        reader.onerror=()=>reject(Error("无法读取图片。"));
+        reader.readAsDataURL(file);
+    });
+}
 function manualSource(ids){
     const qs=ids.map(id=>bank.find(q=>q.id===id)).filter(q=>q?.source);
     modal("从题源页作答",`<form class="stack" id="sourceForm"><p class="hint">请在题源页核对题号，将英文原题贴入下方。Task 1 可对照题源页的图表作答，也可附上从浏览器保存的题图。</p>
@@ -70,13 +79,7 @@ function manualSource(ids){
             const images={};
             for(const input of form.querySelectorAll("[data-image]")){
                 const file=input.files[0];if(!file)continue;
-                if(file.size>4_000_000)throw Error("请选择小于 4 MB 的图片。");
-                images[input.dataset.image]=await new Promise((resolve,reject)=>{
-                    const reader=new FileReader();
-                    reader.onload=()=>resolve(reader.result.split(",")[1]);
-                    reader.onerror=()=>reject(Error("无法读取图片。"));
-                    reader.readAsDataURL(file);
-                });
+                images[input.dataset.image]=await readQuestionImage(file);
             }
             await start(ids,null,prompts,images)
         }catch(err){actionError(err)}finally{btn.disabled=false}
@@ -91,19 +94,66 @@ async function start(ids,parent,prompts,images){
         manualSource(ids);toast(e.message);
     }
 }
-function sets(){const pairs=[];for(const q of bank.filter(q=>q.task===1 && q.mode!=="ai")){const q2=bank.find(v=>v.task===2&&v.book===q.book&&v.test===q.test&&v.group===q.group);if(q2)pairs.push([q,q2])}return pairs.sort((a,b)=>b[0].book-a[0].book||a[0].test-b[0].test)}
+function sets(){const pairs=[];for(const q of bank.filter(q=>q.task===1 && !["ai","import"].includes(q.mode))){const q2=bank.find(v=>v.task===2&&v.book===q.book&&v.test===q.test&&v.group===q.group);if(q2)pairs.push([q,q2])}return pairs.sort((a,b)=>b[0].book-a[0].book||a[0].test-b[0].test)}
 function chooseSet(){const pairs=sets();if(!pairs.length)return toast("暂无整套模考。");const groups=[...new Set(pairs.map(p=>group(p[0])))];modal("开始完整模考",`<div class="stack"><p class="hint">共 60 分钟，可在两项任务间切换。选好套题后开始计时。</p><label>题册<select id="setgroup">${groups.map(g=>`<option>${esc(g)}</option>`).join("")}</select></label><label>套题<select id="settest"></select></label><div class="notice" id="setinfo"></div>${button("开始 60 分钟模考","begin",true,"clock")}</div>`);const pick=()=>{const [q,v]=pairs[Number($("#settest").value)];$("#setinfo").textContent="Task 1　"+q.title+"　 /　Task 2　"+v.title};const populate=()=>{$("#settest").innerHTML=pairs.map(([q],i)=>group(q)===$("#setgroup").value?`<option value="${i}">${q.book?"Test":"第"} ${q.test}${q.book?"":" 组"}</option>`:"").join("");pick()};populate();$("#setgroup").onchange=populate;$("#settest").onchange=pick;$("#begin").onclick=async e=>{e.currentTarget.disabled=true;try{await start(pairs[+$("#settest").value].map(q=>q.id))}catch(x){$("#begin").disabled=false;throw x}}}
 function home(){const rec=writingRecords(),active=overview.sessions.find(s=>!s.finished),now=overview.due;
 const tile=(cl,ic,en,title,desc,tail,route)=>`<a href="#${route}" class="tile"><div class="tiletop"><span class="tile-icon ${cl}">${icon(ic)}</span><span class="serial">${en}</span></div><strong>${title}</strong><p>${desc}</p><div class="tail"><span>${tail}</span>${icon("arrow")}</div></a>`;
 main.innerHTML=topbar("工作台")+heading("Writing desk","写作工作台")+`<section class="hero"><div class="hero-copy"><div class="eyebrow">Academic Writing · 60 MIN</div><h2>雅思写作限时模考</h2><p>两项写作任务，一次完整练习。交卷后回看每一次落笔与修改。</p><div class="actions">${button(active?"继续上次写作":"开始限时模考","mock",true,"pen")}<a href="#bank" class="btn plain">浏览题库 ${icon("arrow")}</a></div></div><img class="hero-art" src="/desk.webp" alt=""></section><section class="panel plan-home" id="nextStudy"><a href="#plan">查看写作计划</a></section><div class="sec"><h2>专项练习</h2><span class="meta">Academic IELTS</span></div><div class="grid3">${tile("purple","chart","Task 01","图表写作","描述数据、对比趋势与流程。","20 分钟 · 150 词","#bank?task=1".slice(1))}${tile("green","pen","Task 02","议论文写作","展开论点，组织论据与例证。","40 分钟 · 250 词","bank?task=2")}${tile("peach","cards","Recall","表达练习","快速翻看、例句挖空和回译。",now?`${now} 条待复习`:"查看表达练习","review")}</div><div class="sec"><h2>最近写作</h2><a class="blocklink" href="#history">全部记录 ${icon("arrow")}</a></div><div class="listbox">${rec.length?rec.slice(0,3).map(recordRow).join(""):empty("还没有写作记录","完成第一次练习后，作文、回放和批改报告会保存在这里。","history")}</div>`;$("#mock").onclick=()=>active?go("exam/"+active.id):chooseSet();homeRecommendation($("#nextStudy")).catch(actionError)}
 function bankPage(params){let currentTask=params.get("task")||"",limit=24;
 const books=[...new Set(bank.map(group))].sort((a,b)=>(parseInt(b.split(" ")[1])||0)-(parseInt(a.split(" ")[1])||0));
-main.innerHTML=topbar("写作题库")+heading("Question library","写作题库",`剑雅历册、官方样题与离线原创练习。`)+`<div class="toolbar"><input id="search" class="field search" type="search" aria-label="搜索题目" placeholder="搜索主题、题册或题号…"><select id="book" aria-label="选择题册"><option value="">全部题册</option>${books.map(s=>`<option>${esc(s)}</option>`).join("")}</select><select id="task" aria-label="选择任务"><option value="">全部任务</option><option value="1">Task 1</option><option value="2">Task 2</option></select>${button("整套模考","full",true,"clock")}</div><div class="sec"><b id="count"></b><span class="meta">按题册与套题排列</span></div><div class="qlist" id="qlist"></div><div class="topgap" id="more"></div>`;
-$("#task").value=currentTask;$("#full").onclick=chooseSet;function render(){const search=$("#search").value.trim().toLowerCase(),series=$("#book").value,t=$("#task").value;
+main.innerHTML=topbar("写作题库")+heading("Question library","写作题库",`剑雅历册、官方样题与离线原创练习。`)+`<div class="toolbar"><input id="search" class="field search" type="search" aria-label="搜索题目" placeholder="搜索主题、题册或题号…"><select id="book" aria-label="选择题册"><option value="">全部题册</option>${books.map(s=>`<option>${esc(s)}</option>`).join("")}</select><select id="task" aria-label="选择任务"><option value="">全部任务</option><option value="1">Task 1</option><option value="2">Task 2</option></select>${button("导入题目","importQuestion")}${button("整套模考","full",true,"clock")}</div><div class="sec"><b id="count"></b><span class="meta">按题册与套题排列</span></div><div class="qlist" id="qlist"></div><div class="topgap" id="more"></div>`;
+$("#importQuestion").onclick=()=>importQuestion($("#task").value);$("#task").value=currentTask;$("#full").onclick=chooseSet;function render(){const search=$("#search").value.trim().toLowerCase(),series=$("#book").value,t=$("#task").value;
 const matches=bank.filter(q=>(!series||group(q)===series)&&(!t||q.task==t)&&(!search||[q.title,label(q),q.id,q.prompt].join(" ").toLowerCase().includes(search))).sort((a,b)=>b.book-a.book||a.test-b.test||a.task-b.task);
 $("#count").textContent=matches.length+" 道题目";$("#qlist").innerHTML=matches.slice(0,limit).map(q=>`<button class="qcard" data-q="${esc(q.id)}"><span class="row between"><span class="meta">${esc(label(q))}</span>${tag("Task "+q.task,q.task===2?"green":"")}</span><h3>${esc(q.title)}</h3><span class="mini">${q.task*20} 分钟 · ${q.task===1?150:250} 词　·　${q.mode==="link"?"剑雅题源":q.mode==="official"?"官方在线样题":"离线可练"}</span></button>`).join("")||empty("没有匹配的题目","可更换筛选条件或缩短关键词。");
 $("#qlist").querySelectorAll("[data-q]").forEach(el=>el.onclick=()=>previewQuestion(bank.find(q=>q.id===el.dataset.q)));$("#more").innerHTML=matches.length>limit?button("显示更多题目","loadMore"):"";if($("#loadMore"))$("#loadMore").onclick=()=>{limit+=32;render()}}
 for(const id of ["#task","#book","#search"])$(id).oninput=()=>{limit=24;render()};render()}
+function importQuestion(selectedTask){
+    modal("导入作文题目",`<form id="importForm" class="stack">
+        <label>写作任务<select name="task"><option value="1">Task 1</option><option value="2">Task 2</option></select></label>
+        <label>标题（选填）<input name="title" maxlength="150" placeholder="默认使用题干第一行"></label>
+        <label>从文本文件读取题干（可选）<input name="textFile" type="file" accept=".txt,text/plain"></label>
+        <label>英文题干<textarea name="prompt" required maxlength="15000" rows="6" placeholder="粘贴英文题目，或在上方选择 TXT 文件"></textarea></label>
+        <div id="figureField"><label>题目配图（可选，最大 4 MB）<input name="figure" type="file" accept="image/png,image/jpeg,image/webp"></label></div>
+        <p role="alert" class="hint"></p><button class="btn primary">保存到我的导入</button></form>`);
+    const form=$("#importForm"), fields=form.elements, message=form.querySelector("[role=alert]");
+    fields.task.value=selectedTask||"1";
+    const syncTask=()=>{$("#figureField",form).hidden=fields.task.value!=="1"};
+    fields.task.onchange=syncTask;
+    syncTask();
+    const save=form.querySelector("button");
+    fields.textFile.onchange=async()=>{
+        const file=fields.textFile.files[0];
+        if(!file)return;
+        save.disabled=true;
+        fields.textFile.disabled=true;
+        try{
+            if(file.size>60000)throw Error("题干最多 15000 字符。");
+            const text=await file.text();
+            if(text.length>15000)throw Error("题干最多 15000 字符。");
+            fields.prompt.value=text;
+            message.textContent="";
+        }catch(err){message.textContent=err.message}
+        finally{save.disabled=false;fields.textFile.disabled=false}
+    };
+    form.onsubmit=async event=>{
+        event.preventDefault();
+        if(save.disabled)return;
+        save.disabled=true;
+        try{
+            const data={task:Number(fields.task.value),title:fields.title.value,prompt:fields.prompt.value};
+            const file=fields.figure.files[0];
+            if(data.task===1 && file)data.image=await readQuestionImage(file);
+            const q=await api("questions/import",data);
+            bank.push(q);
+            if(!form.isConnected || !dlg.open)return;
+            bankPage(new URLSearchParams({task:String(q.task)}));
+            $("#book").value=q.group;
+            $("#book").dispatchEvent(new Event("input"));
+            await previewQuestion(q);
+        }catch(err){message.textContent=err.message}
+        finally{save.disabled=false}
+    };
+}
 async function previewQuestion(q){
     modal(q.title,'<div id="questionPreview" class="stack" aria-live="polite"></div>');
     const panel=$("#questionPreview",dlg);
@@ -135,8 +185,7 @@ async function previewQuestion(q){
     }
     await load();
 }
-function historyPage(){main.innerHTML=topbar("写作记录")+heading("Writing archive","写作记录","按日期回看原稿、修改稿和反馈。")+`<div class="listbox">${writingRecords().map(recordRow).join("")||empty("还没有作文","在题库里选一道题，即可开始第一篇。")}</div>`}
 let routeChain=Promise.resolve();
-function requestRoute(){const n=++routeSerial;routeChain=routeChain.catch(()=>{}).then(async()=>{if(n!==routeSerial)return;await cleanup();cleanup=async()=>{};if(n!==routeSerial)return;try{const hash=location.hash.slice(1)||"home",[path,query=""]=hash.split("?"),[page,id]=path.split("/");if(!bank.length)bank=await api("questions");overview=await api("overview");if(n!==routeSerial)return;side(({exam:"bank",report:"history",archive:"history"})[page]||page);if(dlg.open)dlg.close();window.scrollTo(0,0);switch(page){case "plan":await planPage(new URLSearchParams(query));break;case "bank":bankPage(new URLSearchParams(query));break;case "exam":await examPage(id);break;case "report":await reportPage(id);break;case "history":historyPage();break;case "archive":await historicalPage(id);break;case "review":await reviewPage();break;case "settings":await settingsPage();break;default:home()}}catch(e){main.innerHTML=empty("无法打开此页面",e.message)+ '<a class="btn" href="#home">回到工作台</a>'}})}
+function requestRoute(){const n=++routeSerial;routeChain=routeChain.catch(()=>{}).then(async()=>{if(n!==routeSerial)return;await cleanup();cleanup=async()=>{};if(n!==routeSerial)return;try{const hash=location.hash.slice(1)||"home",[path,query=""]=hash.split("?"),[page,id]=path.split("/");if(!bank.length)bank=await api("questions");overview=await api("overview");if(n!==routeSerial)return;side(({exam:"bank",report:"history",archive:"history"})[page]||page);if(dlg.open)dlg.close();window.scrollTo(0,0);switch(page){case "plan":await planPage(new URLSearchParams(query));break;case "bank":bankPage(new URLSearchParams(query));break;case "exam":await examPage(id);break;case "report":await reportPage(id);break;case "history":case "models":await writingLibrary(page,new URLSearchParams(query));break;case "archive":await historicalPage(id);break;case "review":await reviewPage();break;case "settings":await settingsPage();break;default:home()}}catch(e){main.innerHTML=empty("无法打开此页面",e.message)+ '<a class="btn" href="#home">回到工作台</a>'}})}
 window.addEventListener("hashchange",requestRoute);window.addEventListener("DOMContentLoaded",requestRoute);
 

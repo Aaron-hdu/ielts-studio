@@ -38,6 +38,14 @@ def millis(date):
     return round(date.timestamp()*1000)
 
 
+def available_at(card):
+    interval = card.due - card.last_review
+    if interval < timedelta(days=1):
+        return millis(card.due)
+    local_day = card.last_review.astimezone().date() + timedelta(days=interval.days)
+    return millis(datetime.combine(local_day, datetime.min.time()))
+
+
 def state_key(cid, mode):
     return f"memory:{cid}:output"
 
@@ -56,7 +64,7 @@ def describe(state):
         level = "熟悉"
     else:
         level = "较熟悉"
-    return {"level":level, "count":state["count"], "due":millis(card.due),
+    return {"level":level, "count":state["count"], "due":available_at(card),
             "first":state["first"], "last":millis(card.last_review), "recent":state["recent"],
             "days":state["days"], "stability":round(card.stability,1)}
 
@@ -166,6 +174,7 @@ def submit(db,b):
         stored_mode=db.execute("SELECT value FROM prefs WHERE key=?",("review-mode:"+key,)).fetchone()
         require(tuple(existing)==(cid,grade,answer) and stored_mode and stored_mode[0]==mode,"练习编号冲突。",409)
     else:
+        require(not pref(db,"archived:"+cid),"此表达已移入弃用区。",409)
         detail={k:b.get(k,"") for k in ("prompt","reference","source","hint")}
         require(all(isinstance(v,str) and len(v)<=12000 for v in detail.values()),"题目内容过长。")
         now=NOW()

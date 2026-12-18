@@ -40,7 +40,7 @@ def generate(ids,mode="unknown"):
     require(mode in ("unknown","recall","cloze"),"无效练习题型。")
     require(isinstance(ids,list) and 1<=len(ids)<=8 and all(isinstance(i,str) for i in ids) and len(set(ids))==len(ids),"每批请选择 1–8 个不同的表达。")
     with transaction() as db:
-        cards={c["id"]:c for c in cardlist(db)}
+        cards={c["id"]:c for c in cardlist(db) if not c["archived"]}
         require(all(i in cards for i in ids),"找不到选中的表达。")
         words=[]
         for cid in ids:

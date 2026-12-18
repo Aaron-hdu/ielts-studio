@@ -33,3 +33,17 @@ def read(number):
     studio.require(row, "历史练习格式不完整。")
     row["markdown"] = path.read_text(encoding="utf-8")
     return row
+
+
+def model_essays(item):
+    """Only extract explicitly labelled full examples from the writing notebook."""
+    writing = item["markdown"].partition("\n## 写作练习记录\n")[2].split("\n## 语言修改复习", 1)[0]
+    for section in re.split(r"^#{3,6} +", writing, flags=re.M)[1:]:
+        title, _, body = section.partition("\n")
+        if not title.startswith(("老师范文", "老师示范全文", "老师修改示范")):
+            continue
+        paragraphs = [line.strip() for line in body.splitlines()
+                      if re.match(r"^[A-Za-z]", line.strip()) and not re.search(r"[\u3400-\u9fff]", line)]
+        essay = "\n\n".join(paragraphs)
+        if len(paragraphs) >= 3 and len(essay.split()) >= (120 if item["task"] == 1 else 200):
+            yield {"rewrite": essay, "version": "老师修改示范" if title.startswith("老师修改示范") else "老师范文"}

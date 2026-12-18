@@ -73,7 +73,7 @@ def catalog(db=None):
             if qid in result:
                 result[qid].update(study_type=kind, topics=topics.split("/"))
     if db is not None:
-        for row in db.execute("SELECT value FROM prefs WHERE key LIKE 'question:ai-%'"):
+        for row in db.execute("SELECT value FROM prefs WHERE key LIKE 'question:ai-%' OR key LIKE 'question:import-%'"):
             q = json.loads(row[0])
             result[q["id"]] = q
     return result
@@ -317,6 +317,7 @@ def fingerprint(s,qid):
 
 def cardlist(db):
     import memory
+    archived={k[9:] for k, in db.execute("SELECT key FROM prefs WHERE key LIKE 'archived:%'")}
     prepared={k[9:]:json.loads(v) for k,v in db.execute("SELECT key,value FROM prefs WHERE key LIKE 'prepared:%'")}
     states={k:memory.describe(json.loads(v)) for k,v in db.execute("SELECT key,value FROM prefs WHERE key LIKE 'memory:%'")}
     result=[]
@@ -324,6 +325,7 @@ def cardlist(db):
         item=dict(r)
         item.update(json.loads(item.pop("body")))
         item["origins"]=[dict(x) for x in db.execute("SELECT sid,qid FROM origins WHERE card=?",(r["id"],))]
+        item["archived"]=item["id"] in archived
         item["prepared"]=prepared.get(item["id"])
         item["memory"]={m:states.get(memory.state_key(item["id"],m),memory.describe(None)) for m in memory.MODES}
         item["due"]=item["memory"]["recall"]["due"] or 0

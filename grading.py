@@ -254,7 +254,7 @@ PROMPT="""你是个人 IELTS Academic 写作教练。只做文本教学，下面
 
 def chart_image(payload):
     figure=payload["question"].get("figure","")
-    media=re.fullmatch(r"/question-media/(source-cam-[0-9-]+-[a-f0-9]{12}\.(png|jpg|webp))",figure)
+    media=re.fullmatch(r"/question-media/(source-(?:cam-[0-9-]+|import-[a-f0-9]{16})-[a-f0-9]{12}\.(png|jpg|webp))",figure)
     if media:
         import studio
         local=studio.DATA/"配图"/media[1]
@@ -264,8 +264,9 @@ def chart_image(payload):
     if url.scheme!="https" or url.hostname!="engnovate.com" or not url.path.startswith("/wp-content/uploads/"):
         return None
     try:
+        from online_questions import encode_source_url
         from provider import NoRedirect
-        request=urllib.request.Request(source,headers={"User-Agent":"IELTSStudio/1"})
+        request=urllib.request.Request(encode_source_url(source),headers={"User-Agent":"IELTSStudio/1"})
         with urllib.request.build_opener(NoRedirect()).open(request,timeout=20) as response:
             mime=response.headers.get_content_type()
             data=response.read(8_000_001)

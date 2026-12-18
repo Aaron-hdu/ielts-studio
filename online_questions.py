@@ -48,11 +48,27 @@ class TaskPages(HTMLParser):
         if self.depth: self.text.append(data)
 
 
+def encode_source_url(url):
+    parsed = urllib.parse.urlsplit(url)
+
+    def quote(component, safe):
+        # Preserve existing %HH escapes while encoding literal percent signs.
+        component = re.sub(r"%(?![0-9a-fA-F]{2})", "%25", component)
+        return urllib.parse.quote(component, safe=safe)
+
+    path_safe = "/%:@!$&'()*+,;="
+    return parsed._replace(
+        path=quote(parsed.path, path_safe),
+        query=quote(parsed.query, path_safe+"?"),
+        fragment=quote(parsed.fragment, path_safe+"?"),
+    ).geturl()
+
+
 def fetch(url, limit):
     parsed=urllib.parse.urlsplit(url)
     if parsed.scheme!="https" or parsed.netloc!="engnovate.com":
         raise studio.Problem("题源地址无效。")
-    request=urllib.request.Request(url,headers={"User-Agent":"IELTSStudio/1 (personal practice)"})
+    request=urllib.request.Request(encode_source_url(url),headers={"User-Agent":"IELTSStudio/1 (personal practice)"})
     try:
         with urllib.request.build_opener(NoRedirect()).open(request,timeout=15) as response:
             data=response.read(limit+1)
@@ -95,7 +111,7 @@ def online_text(q, pages=None):
     if task==1 and page.images:
         source=urllib.parse.urljoin(q["source"],page.images[0])
         if urllib.parse.urlsplit(source).netloc=="engnovate.com" and source.startswith("https://engnovate.com/wp-content/uploads/"):
-            result["figure_source"]=source
+            result["figure_source"]=encode_source_url(source)
     return result
 
 
@@ -296,6 +312,33 @@ def library_markdown():
             if item:
                 lines.extend([f"## C{q['book']} Test {q['test']} · Task {q['task']}","","题源 "+q["source"],"",item["prompt"],""])
     return "\n".join(lines)
+
+
+def import_question(body):
+    task = body.get("task")
+    prompt = body.get("prompt")
+    title = body.get("title", "")
+    studio.require(type(task) is int and task in (1, 2), "请选择 Task 1 或 Task 2。")
+    studio.require(isinstance(prompt, str) and 1 <= len(prompt.strip()) <= 15000
+                   and re.search(r"[A-Za-z]", prompt), "请输入英文题干（最多 15000 字符）。")
+    studio.require(isinstance(title, str) and len(title) <= 150, "标题最多 150 字符。")
+    q = dict(id="import-"+studio.uid(), task=task, mode="import", group="我的导入",
+             book=0, test=0, title=title.strip() or prompt.strip().splitlines()[0][:80],
+             prompt=prompt.strip(), study_type="待归类", topics=[])
+    raw = body.get("image")
+    with studio.transaction() as db:
+        if raw is not None:
+            studio.require(task == 1 and isinstance(raw, str) and len(raw) <= 5333336,
+                           "仅 Task 1 支持配图，最大 4 MB。")
+            try:
+                image = base64.b64decode(raw, validate=True)
+                studio.require(len(image) <= 4000000, "图片最大 4 MB。")
+                name, image = chart_file(q, image)
+            except (ValueError, studio.Problem) as error:
+                raise studio.Problem("请选择不超过 4 MB 的 PNG、JPEG 或 WebP 图片。") from error
+            q["figure"] = save_image(name, image)
+        db.execute("INSERT INTO prefs VALUES(?,?)", ("question:"+q["id"], studio.dump(q)))
+    return q
 
 
 def create_session(body):

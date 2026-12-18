@@ -2,7 +2,7 @@
 async function examPage(id){
 const s=await api("sessions/"+id);if(s.finished){go("report/"+id);return}
 const fullExam=s.questions.length===2;
-let qi=0,revision=s.revision,pending=[],saving=null,closed=false,lastT=s.events.at(-1)?.t||0;
+let qi=fullExam && location.hash.endsWith("?task=2") ? 1 : 0,revision=s.revision,pending=[],saving=null,closed=false,lastT=s.events.at(-1)?.t||0;
 const localKey="draft-"+id;let cache=null;try{cache=JSON.parse(localStorage.getItem(localKey)||"null")}catch(e){toast("浏览器缓存损坏，已载入本机已保存版本。")}
 if(cache&&cache.base<=revision&&cache.base+cache.events.length>=revision){pending=cache.events.slice(revision-cache.base);for(const e of pending){const chars=Array.from(s.texts[e.q]);s.texts[e.q]=chars.slice(0,e.at).join("")+e.add+chars.slice(e.at+e.cut).join("")}lastT=pending.at(-1)?.t||lastT}
 function persist(){localStorage.setItem(localKey,JSON.stringify({base:revision,events:pending}))}

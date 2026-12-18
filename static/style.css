@@ -152,3 +152,66 @@ h2.study-front { font-size:clamp(23px,3vw,36px); font-family:Georgia,var(--serif
 .word-body dd {margin:0}
 #libraryNav {justify-content:center;font-size:.85rem}
 #retentionHelp {display:block;margin:4px 0 0;font-weight:normal}
+
+/* Writing records and model essays */
+.writing-filters {display:grid;gap:15px}
+.writing-filters .chip {min-width:66px;font-size:13px}
+.mock-only {display:flex;align-items:center;gap:6px;margin-left:6px;font-size:13px;cursor:pointer}
+.mock-only input {accent-color:var(--purple);width:15px;height:15px}
+.writing-selects {display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:10px}
+.writing-selects select,.writing-dates {font-size:14px}
+.writing-dates:not([hidden]) {display:flex;gap:12px;flex-wrap:wrap}
+.writing-dates .field {margin-left:6px}
+.reading-filters summary {font-size:13px;color:var(--deep);cursor:pointer;width:fit-content}
+.reading-filters .writing-selects,.reading-filters .writing-dates {margin-top:10px}
+.model-footer {border-top:1px solid var(--line);padding-top:15px}
+.writing-count {margin:20px 0 10px;font-variant-numeric:tabular-nums}
+.writing-group {display:grid;grid-template-columns:clamp(175px,20%,235px) minmax(0,1fr);border-bottom:1px solid var(--line)}
+.writing-group:last-child {border-bottom:0}
+.writing-when {align-self:start;padding:18px 0 16px 20px;font-variant-numeric:tabular-nums}
+.writing-when time {font-size:14px;font-weight:600}
+.writing-group small,.model-list span,.model-list small {display:block;color:var(--muted);font-size:12px;margin-top:4px}
+.writing-task {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;overflow-wrap:anywhere}
+.writing-task:hover,.model-list button:hover {background:#f8f7fc}
+.writing-task + .writing-task {border-top:1px dashed var(--line)}
+.writing-task b {font-weight:570}
+.writing-task .inline {flex:none;gap:8px;color:#aaa7bb}
+.model-layout {display:grid;grid-template-columns:clamp(215px,27%,310px) minmax(0,1fr);gap:18px;align-items:start}
+.model-list {position:sticky;top:18px;max-height:calc(100vh - 36px);overflow:auto;background:white;border:1px solid var(--line);border-radius:12px}
+.model-list button {display:block;width:100%;padding:15px 17px;border-bottom:1px solid #eeedf4;text-align:left;overflow-wrap:anywhere}
+.model-list button:last-child {border-bottom:0}
+.model-list button[aria-current] {background:#f0edfc;box-shadow:inset 3px 0 var(--purple)}
+.model-list button[aria-current] small {color:var(--deep)}
+.model-list small {margin:0 0 4px}
+.model-list b {font-size:14px;line-height:1.55;font-weight:600}
+.model-paper {padding:clamp(18px,2.2vw,36px);scroll-margin-top:16px}
+.model-nav {margin-bottom:12px}
+.model-nav .btn {min-height:30px;font-size:12px;padding:6px 10px}
+.model-paper h2 {font-size:clamp(20px,1.7vw,27px);overflow-wrap:anywhere}
+.model-meta {display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.model-paper .report-question {border:0;background:#f7f7fb;padding:16px 20px;margin:20px 0 24px;border-radius:9px}
+.model-paper .report-question h2 {font:600 12px/1.5 var(--sans);color:var(--deep);letter-spacing:.02em}
+.model-paper .report-question .essaytext {font-size:16px;line-height:1.6;margin-top:6px}
+.model-paper .report-question .blocklink {font-size:12px}
+.model-paper .figure {max-height:440px;object-fit:contain;background:white;cursor:zoom-in}
+.model-paper .figure.expanded {max-height:none;cursor:zoom-out}
+.model-paper h3 {font-size:16px}
+.model-text {font:18px/1.78 Georgia,var(--serif);margin:12px 0 24px}
+@media(max-width:960px) {
+    .model-layout {grid-template-columns:minmax(0,1fr);gap:12px}
+    .model-list {position:static;display:flex;overflow-x:auto}
+    .model-list button {flex:0 0 215px;border:0;border-right:1px solid var(--line);padding:12px 15px}
+    .model-list button[aria-current] {box-shadow:inset 0 -3px var(--purple)}
+    .model-list b {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:680px) {
+    .writing-selects {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .writing-group {grid-template-columns:minmax(0,1fr)}
+    .writing-when {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 15px 0}
+    .writing-when time {font-size:12px}
+    .writing-when small {margin:0}
+    .writing-task {padding:10px 15px 15px;font-size:14px}
+    .writing-task .icon {display:none}
+    .model-paper .report-question {padding:13px}
+    .model-text {font-size:17px}
+}
