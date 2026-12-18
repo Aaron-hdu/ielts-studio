@@ -71,9 +71,14 @@ async function showModelQuestion(panel, q) {
     }
     const figure = $(".figure",panel);
     if (!figure) return;
-    figure.onclick = () => figure.classList.toggle("expanded");
+    const zoom = document.createElement("button");
+    zoom.className = "model-zoom";
+    zoom.setAttribute("aria-label","放大题图");
+    figure.replaceWith(zoom);
+    zoom.append(figure);
+    zoom.onclick = () => modal(q.title,`<img class="model-full-image" src="${esc(figure.src)}" alt="${esc(figure.alt)}">`);
     function showMissing() {
-        figure.replaceWith(document.createTextNode(q.source ? "暂时无法显示配图，可打开原题来源查看。" : "暂时无法显示配图。"));
+        zoom.replaceWith(document.createTextNode(q.source ? "暂时无法显示配图，可打开原题来源查看。" : "暂时无法显示配图。"));
     }
     figure.onerror = showMissing;
     if (figure.complete && !figure.naturalWidth) showMissing();
@@ -81,51 +86,48 @@ async function showModelQuestion(panel, q) {
 
 function modelReader(root, entries, params, remember) {
     let current = Math.max(0, entries.findIndex(entry => entry.key === params.get("read")));
-    root.innerHTML = `<div class="model-layout">
-        <nav class="model-list" aria-label="范文目录">${entries.map(({q,date,mock,record,sample},i) => `
-            <button data-index="${i}"><small>${esc(paperName(q))} · Task ${q.task}</small>
-                <b>${esc(q.title)}</b>
-                <span>${esc(date)}${sample.version ? " · " + esc(sample.version) : mock ? " · 完整模考" : record.parent ? " · 重写" : ""}</span></button>`).join("")}</nav>
-        <article class="panel model-paper"></article></div>`;
-    const list = $(".model-list",root), paper = $(".model-paper",root);
+    root.innerHTML = `<div class="model-nav">
+        <select aria-label="选择范文">${entries.map(({q,date,mock,record,sample},i) => {
+            const version = sample.version || (mock ? "完整模考" : record.parent ? "重写" : "");
+            const time = record.started ? new Date(record.started).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false}) : "";
+            const name = [reportTitle(q),date + " " + time,version].filter(Boolean).join(" · ");
+            return `<option value="${i}">${esc(name)}</option>`;
+        }).join("")}</select>
+        <div class="inline">${button("上一篇","previousModel")}<span class="meta" role="status"></span>${button("下一篇","nextModel")}</div>
+        </div><div class="model-layout"></div>`;
+    const list = $("select",root), paper = $(".model-layout",root);
+    const prev = $("#previousModel",root), next = $("#nextModel",root);
+    list.onchange = () => show(list.selectedIndex,true);
+    prev.onclick = () => show(current-1,true);
+    next.onclick = () => show(current+1,true);
     function show(index, scroll) {
         const {q,sample,route,kind,topics,key} = entries[index];
         current = index;
         params.set("read",key);
         remember();
-        list.querySelector("[aria-current]")?.removeAttribute("aria-current");
-        const selected = list.children[index];
-        selected.setAttribute("aria-current","true");
-        const box = list.getBoundingClientRect(), item = selected.getBoundingClientRect();
-        if (item.top < box.top || item.bottom > box.bottom) list.scrollTop += item.top - box.top;
-        if (item.left < box.left || item.right > box.right) list.scrollLeft += item.left - box.left;
-        paper.innerHTML = `<div class="row between model-nav"><span class="meta">${esc(paperName(q))} · Task ${q.task}</span>
-            <div class="inline">${button("上一篇","previousModel")}<span class="meta">${index+1} / ${entries.length}</span>${button("下一篇","nextModel")}</div></div>
-            <h2>${esc(q.title)}</h2>
-            <div class="model-meta">${[kind,...topics].map(t=>tag(t)).join("")}</div>
+        list.selectedIndex = index;
+        prev.disabled = index === 0;
+        next.disabled = index === entries.length - 1;
+        $(".model-nav .meta",root).textContent = (index+1) + " / " + entries.length;
+        paper.innerHTML = `<div class="model-prompt">
             <div class="model-question">${reportQuestion(q)}</div>
-            <div class="row between"><h3>${esc(sample.version || "提升版范文")}</h3>
-            <span class="meta">${wordCount(sample.rewrite)} 词</span></div>
-            <div lang="en" class="essaytext model-text">${highlightedRewrite(sample)}</div>
-            <div class="row between model-footer"><a class="blocklink" href="${esc(route)}">查看写作记录 ${icon("arrow")}</a>
-            ${index+1 < entries.length ? button("下一篇","readNext",false,"arrow") : ""}</div>`;
+            <div class="model-meta">${[kind,...topics].map(t=>tag(t)).join("")}</div>
+            </div>
+            <article class="panel model-paper">
+                <div class="row between"><h2>${esc(sample.version || "提升版范文")}</h2>
+                <span class="meta">${wordCount(sample.rewrite)} 词</span></div>
+                <div lang="en" class="essaytext model-text">${highlightedRewrite(sample)}</div>
+                <div class="row between model-footer"><a class="blocklink" href="${esc(route)}">查看写作记录 ${icon("arrow")}</a>
+                ${index+1 < entries.length ? button("下一篇","readNext",false,"arrow") : ""}</div>
+            </article>`;
         showModelQuestion($(".model-question",paper),q);
         const readNext = $("#readNext",paper);
         if (readNext) {
             readNext.setAttribute("aria-label","读下一篇范文");
             readNext.onclick = () => show(current+1,true);
         }
-        const prev = $("#previousModel",paper), next = $("#nextModel",paper);
-        prev.disabled = index === 0;
-        next.disabled = index === entries.length - 1;
-        prev.onclick = () => show(current-1,true);
-        next.onclick = () => show(current+1,true);
-        if (scroll && paper.getBoundingClientRect().top < 0) paper.scrollIntoView({block:"start"});
+        if (scroll && root.getBoundingClientRect().top < 0) root.scrollIntoView({block:"start"});
     }
-    list.onclick = event => {
-        const choice = event.target.closest("[data-index]");
-        if (choice) show(Number(choice.dataset.index),true);
-    };
     show(current,false);
 }
 
@@ -153,7 +155,7 @@ async function writingLibrary(page,params) {
         <div class="writing-dates"><label>从 <input class="field" type="date" name="from"></label>
             <label>至 <input class="field" type="date" name="to"></label></div>`;
     const filtersActive = ["date","kind","topic"].some(name=>params.has(name));
-    main.innerHTML = topbar(title) + heading(reading ? "Model essays" : "Writing archive",title) +
+    main.innerHTML = (reading ? `<h1 class="model-heading">${title}</h1>` : topbar(title) + heading("Writing archive",title)) +
         `<form class="writing-filters">
         <div class="row between">
             <div class="chips">${["全部","Task 1","Task 2"].map((label,i)=>
@@ -199,6 +201,7 @@ async function writingLibrary(page,params) {
         shared.delete("read");
         link.href = (reading ? "#history" : "#models") + (shared.size ? "?" + shared : "");
         link.innerHTML = (reading ? "写作记录" : "范文专区") + " " + icon("arrow");
+        count.hidden = reading && matches.length > 0;
         count.textContent = reading ? matches.length + " 篇范文" :
             new Set(matches.map(e=>e.record.id)).size + " 次写作 · " + matches.length + " 篇作文";
         if (!matches.length) {
